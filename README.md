@@ -2,7 +2,21 @@
 
 A two-screen Android shop visit log built with Flutter Material 3, SQLite, Node.js and MySQL. The orange theme follows the phone's light or dark setting.
 
-## Run on Android
+## One-command start on Windows
+
+Install Node.js 22+, XAMPP with MariaDB (or run MySQL locally), Flutter with Dart 3.12+ and the Android SDK. Connect one Android device with debugging enabled. From the repository root in PowerShell run
+
+```powershell
+.\start.ps1 -WithApp
+```
+
+For the **backend only**, run ` .\start.ps1 `. Use ` .\start.ps1 -Check ` to initialize and verify the database without starting the API. If PowerShell blocks local scripts, use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start.ps1` after reviewing the file.
+
+The script installs missing Node dependencies, starts XAMPP MariaDB if necessary, sets up the database and verifies the visits table. It reuses an existing `server/.env` and never resets a password. With no file, it creates a dedicated random local account and saves credentials in that ignored file. Preserve the file between runs. The default first-run admin is local XAMPP root with an empty password. For other installations set `FIELDLOG_ADMIN_USER` and `FIELDLOG_ADMIN_PASSWORD` privately in the terminal environment before initial setup. Use `-Xampp D:\xampp` for another installation or `-Port 3307` for a different configured database port on first run.
+
+Stop older API versions before upgrading. A running API with a healthy `GET /health` is reused. Ctrl+C stops a newly launched API. With `-WithApp`, quitting Flutter also stops the API it launched. MySQL stays running. Use a trusted private network and synthetic data only.
+
+## Run Android separately
 
 Use Flutter with Dart 3.12 or later, Android SDK and an Android device with USB debugging. From the repository root run
 
@@ -14,7 +28,7 @@ flutter run
 
 You can start offline. Tap **Log visit**, enter a shop and select an outcome. Notes are optional. Force-stop and reopen to check persistence.
 
-## Local API
+## Manual API setup for other platforms
 
 Use Node 22 and a running MySQL or MariaDB instance on the PC. In a database admin console, replace the password placeholder before running
 

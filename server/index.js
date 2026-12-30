@@ -8,12 +8,15 @@ const db = mysql.createPool({
 });
 
 async function start() {
-  await db.query(`CREATE TABLE IF NOT EXISTS visits (
-    id CHAR(36) PRIMARY KEY, shop VARCHAR(120) NOT NULL,
-    outcome VARCHAR(40) NOT NULL, note TEXT NOT NULL, visited_ms BIGINT NOT NULL
-  ) CHARACTER SET utf8mb4`);
+  await require('./schema')(db);
   http.createServer(async (req, res) => {
     const finish = status => res.writeHead(status).end();
+    if (req.method === 'GET' && req.url === '/health') {
+      try {
+        await db.query('SELECT 1');
+        return res.writeHead(200, {'Content-Type':'application/json'}).end('{"service":"fieldlog"}');
+      } catch { return finish(503); }
+    }
     if (req.url !== '/visits' || req.method !== 'POST') return finish(404);
     let visit;
     try {
