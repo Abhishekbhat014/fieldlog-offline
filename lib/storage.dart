@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
@@ -11,21 +12,32 @@ class Store {
   static Future<Store> open() async => Store(
     await openDatabase(
       'fieldlog.db',
-      version: 1,
+      version: 2,
+      onUpgrade: (db, oldVersion, _) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE visits ADD COLUMN photo BLOB');
+        }
+      },
       onCreate: (db, _) => db.execute(
         '''CREATE TABLE visits(
- id TEXT PRIMARY KEY, shop TEXT NOT NULL, outcome TEXT NOT NULL,
+ id TEXT PRIMARY KEY, shop TEXT NOT NULL, outcome TEXT NOT NULL, photo BLOB,
  note TEXT NOT NULL, visited_ms INTEGER NOT NULL, synced INTEGER NOT NULL DEFAULT 0)''',
       ),
     ),
   );
 
-  Future<void> save(String shop, String outcome, String note) async {
+  Future<void> save(
+    String shop,
+    String outcome,
+    String note,
+    Uint8List? photo,
+  ) async {
     await db.insert('visits', {
       'id': const Uuid().v4(),
       'shop': shop,
       'outcome': outcome,
       'note': note,
+      'photo': photo,
       'visited_ms': DateTime.now().millisecondsSinceEpoch,
     });
   }
@@ -43,8 +55,12 @@ class Store {
     );
   }
 
-  Future<List<Visit>> pending() =>
-      db.query('visits', where: 'synced=0', orderBy: 'visited_ms');
+  Future<List<Visit>> pending() => db.query(
+    'visits',
+    columns: ['id'],
+    where: 'synced=0',
+    orderBy: 'visited_ms',
+  );
   Future<void> mark(String id) async {
     await db.update('visits', {'synced': 1}, where: 'id=?', whereArgs: [id]);
   }
@@ -89,26 +105,41 @@ Future<String> discover() async {
   }
 }
 
+bool acknowledged(Visit row, Map<String, dynamic> reply) =>
+    reply['id'] == row['id'] &&
+    (row['photo'] == null || reply['photoSaved'] == true);
+
 Future<void> sync(Store store) async {
   final rows = await store.pending();
   if (rows.isEmpty) return;
   final host = await discover();
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
   try {
-    Future<void> post(Visit row) async {
+    Future<void> post(Visit item) async {
+      final row = (await store.db.query(
+        'visits',
+        where: 'id=?',
+        whereArgs: [item['id']],
+      )).single;
+      final photo = row['photo'] as Uint8List?;
       final request = await client.post(host, 8787, '/visits');
       request.headers.contentType = ContentType.json;
-      request.write(jsonEncode({...row}..remove('synced')));
+      request.write(
+        jsonEncode(
+          {...row, 'photo': photo == null ? null : base64Encode(photo)}
+            ..remove('synced'),
+        ),
+      );
       final response = await request.close();
       final body = await utf8.decoder.bind(response).join();
-      if (response.statusCode != 200 || jsonDecode(body)['id'] != row['id']) {
+      if (response.statusCode != 200 || !acknowledged(row, jsonDecode(body))) {
         throw const HttpException('Missing acknowledgement');
       }
     }
 
     await flush(
       rows,
-      (row) => post(row).timeout(const Duration(seconds: 7)),
+      (row) => post(row).timeout(const Duration(seconds: 30)),
       store.mark,
     );
   } finally {

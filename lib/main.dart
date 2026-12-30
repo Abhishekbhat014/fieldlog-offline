@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'storage.dart';
@@ -333,6 +336,7 @@ class VisitCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (row['photo'] != null) ShopPhoto(row['photo'] as Uint8List),
             if (row['note'] != '')
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -345,7 +349,26 @@ class VisitCard extends StatelessWidget {
   }
 }
 
-typedef Save = Future<void> Function(String, String, String);
+class ShopPhoto extends StatelessWidget {
+  const ShopPhoto(this.data, {super.key});
+  final Uint8List data;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Image.memory(
+        data,
+        width: double.infinity,
+        height: 158,
+        fit: BoxFit.cover,
+        semanticLabel: 'Shop front',
+      ),
+    ),
+  );
+}
+
+typedef Save = Future<void> Function(String, String, String, Uint8List?);
 
 class LogVisit extends StatefulWidget {
   final Save save;
@@ -359,12 +382,49 @@ class _LogVisitState extends State<LogVisit> {
   String shop = '', note = '';
   String? outcome;
   bool saving = false;
+  Uint8List? photo;
+  bool picking = false;
+  Future<void> attach(ImageSource source) async {
+    if (picking || saving) return;
+    setState(() => picking = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        requestFullMetadata: false,
+      );
+      if (file == null) return;
+      final bytes = await FlutterImageCompress.compressWithFile(
+        file.path,
+        minWidth: 960,
+        minHeight: 960,
+        quality: 78,
+        keepExif: false,
+      );
+      if (bytes == null || bytes.isEmpty || bytes.length > 750000) {
+        throw const FormatException();
+      }
+      if (mounted) setState(() => photo = bytes);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not attach photo. Try a smaller image.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
   Future<void> submit() async {
     if (saving || !form.currentState!.validate()) return;
     form.currentState!.save();
     setState(() => saving = true);
     try {
-      await widget.save(shop, outcome!, note);
+      await widget.save(shop, outcome!, note, photo);
       if (mounted) Navigator.pop(context, true);
     } catch (_) {
       if (!mounted) return;
@@ -461,9 +521,39 @@ class _LogVisitState extends State<LogVisit> {
                     v!.length > 2000 ? 'Use up to 2000 characters' : null,
                 onSaved: (v) => note = v!.trim(),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 16),
+              if (photo != null) ...[
+                ShopPhoto(photo!),
+                TextButton.icon(
+                  onPressed: saving ? null : () => setState(() => photo = null),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Remove photo'),
+                ),
+              ] else if (picking)
+                const LinearProgressIndicator()
+              else
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: saving
+                          ? null
+                          : () => attach(ImageSource.camera),
+                      icon: const Icon(Icons.add_a_photo_outlined),
+                      label: const Text('Shop photo'),
+                    ),
+                    TextButton.icon(
+                      onPressed: saving
+                          ? null
+                          : () => attach(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: const Text('Gallery'),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 18),
               FilledButton(
-                onPressed: saving ? null : submit,
+                onPressed: saving || picking ? null : submit,
                 child: Text(saving ? 'Saving…' : 'Save visit'),
               ),
               const SizedBox(height: 12),

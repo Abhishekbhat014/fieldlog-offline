@@ -37,6 +37,8 @@ dependencies:
   sqflite: ^2.4.8
   uuid: ^4.7.0
   intl: ^0.20.3
+  image_picker: ^1.2.4
+  flutter_image_compress: ^2.5.2
 
 dev_dependencies:
   flutter_test:

@@ -74,7 +74,10 @@ setup().catch(err => { console.error('Database setup failed:', err.code); proces
     if ($LASTEXITCODE) { throw 'Check server/.env or first-run FIELDLOG_ADMIN_USER and FIELDLOG_ADMIN_PASSWORD.' }
     if ($Check) { return }
     function Test-Fieldlog {
-        try { return (Invoke-RestMethod 'http://127.0.0.1:8787/health' -TimeoutSec 2).service -eq 'fieldlog' }
+        try {
+            $health = Invoke-RestMethod 'http://127.0.0.1:8787/health' -TimeoutSec 2
+            return $health.service -eq 'fieldlog' -and $health.photos -eq $true
+        }
         catch { return $false }
     }
     if (!(Test-Fieldlog)) {
